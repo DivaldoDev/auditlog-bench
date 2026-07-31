@@ -1,0 +1,199 @@
+% ---------------------------------------------------------------------------
+% Bibliografia núcleo — auditlog-bench
+%
+% NOTA: os campos de páginas/DOI/editora foram deixados incompletos de
+% propósito onde não puderam ser conferidos na fonte canônica. Completar a
+% partir do DBLP/ACM/IEEE antes do Gate 5. Não chutar número de página.
+% ---------------------------------------------------------------------------
+
+% === Decisão DLT vs. RDBMS — a referência que ancora o artigo ==============
+
+@inproceedings{wust2018blockchain,
+  author    = {W{\"u}st, Karl and Gervais, Arthur},
+  title     = {Do you Need a Blockchain?},
+  booktitle = {Crypto Valley Conference on Blockchain Technology (CVCBT)},
+  publisher = {IEEE},
+  year      = {2018}
+}
+
+% === Estruturas de dados verificáveis / logs append-only ==================
+
+@inproceedings{merkle1987signature,
+  author    = {Merkle, Ralph C.},
+  title     = {A Digital Signature Based on a Conventional Encryption Function},
+  booktitle = {Advances in Cryptology --- CRYPTO '87},
+  publisher = {Springer},
+  year      = {1988}
+}
+
+@techreport{rfc6962,
+  author      = {Laurie, Ben and Langley, Adam and Kasper, Emilia},
+  title       = {Certificate Transparency},
+  number      = {RFC 6962},
+  institution = {IETF},
+  year        = {2013},
+  url         = {https://www.rfc-editor.org/rfc/rfc6962}
+}
+
+@techreport{rfc9162,
+  author      = {Laurie, Ben and Messeri, Eran and Stradling, Rob},
+  title       = {Certificate Transparency Version 2.0},
+  number      = {RFC 9162},
+  institution = {IETF},
+  year        = {2021},
+  url         = {https://www.rfc-editor.org/rfc/rfc9162}
+}
+
+@misc{trillian,
+  author = {{Google}},
+  title  = {Trillian: A Transparent, Highly Scalable and Cryptographically
+            Verifiable Data Store},
+  year   = {2024},
+  note   = {\url{https://github.com/google/trillian}}
+}
+
+@misc{immudb,
+  author = {{Codenotary}},
+  title  = {immudb: The Lightweight, Immutable Database},
+  year   = {2024},
+  note   = {\url{https://github.com/codenotary/immudb}}
+}
+
+% === Trabalhos relacionados mais próximos: RDBMS verificável ==============
+% Posicionamento: o SQL Ledger resolve o mesmo problema em SGBD proprietário.
+% Nossa contribuição é (a) FOSS sobre PostgreSQL e (b) o custo da integridade
+% ATRIBUÍDO A CADA MECANISMO em separado, mais o custo de auditar — nenhum dos
+% dois existe nesses papers, que tratam o ledger como caixa fechada.
+
+@inproceedings{antonopoulos2021sqlledger,
+  author    = {Antonopoulos, Panagiotis and Kaushik, Raghav and Kodavalla, Hanuma
+               and Rosales Aceves, Sergio and Wong, Reilly and Anderson, Jason
+               and Szymaszek, Jakub},
+  title     = {{SQL} Ledger: Cryptographically Verifiable Data in Azure {SQL}
+               Database},
+  booktitle = {Proceedings of the ACM SIGMOD International Conference on
+               Management of Data},
+  year      = {2021}
+}
+
+@article{elhindi2019blockchaindb,
+  author  = {El-Hindi, Muhammad and Binnig, Carsten and Arasu, Arvind and
+             Kossmann, Donald and Ramamurthy, Ravi},
+  title   = {{BlockchainDB}: A Shared Database on Blockchains},
+  journal = {Proceedings of the VLDB Endowment},
+  year    = {2019}
+}
+
+@inproceedings{gehrke2019veritas,
+  author    = {Gehrke, Johannes and Allen, Lindsay and Antonopoulos, Panagiotis
+               and Arasu, Arvind and Hammer, Joseph and Hunter, James and
+               Kaushik, Raghav and Kossmann, Donald and Ramamurthy, Ravi and
+               Setty, Srinath and Szymaszek, Jakub and van Renen, Alexander and
+               Lee, Jonathan and Venkatesan, Ramarathnam},
+  title     = {Veritas: Shared Verifiable Databases and Tables in the Cloud},
+  booktitle = {Conference on Innovative Data Systems Research (CIDR)},
+  year      = {2019}
+}
+
+@inproceedings{peng2020falcondb,
+  author    = {Peng, Yanqing and Du, Min and Li, Feifei and Cheng, Raymond and
+               Song, Dawn},
+  title     = {{FalconDB}: Blockchain-based Collaborative Database},
+  booktitle = {Proceedings of the ACM SIGMOD International Conference on
+               Management of Data},
+  year      = {2020}
+}
+
+@misc{qldb,
+  author = {{Amazon Web Services}},
+  title  = {Amazon Quantum Ledger Database ({QLDB}) Developer Guide},
+  year   = {2024},
+  note   = {\url{https://docs.aws.amazon.com/qldb/}}
+}
+
+% === Hyperledger Fabric e consenso ========================================
+
+@inproceedings{androulaki2018fabric,
+  author    = {Androulaki, Elli and Barger, Artem and Bortnikov, Vita and
+               Cachin, Christian and Christidis, Konstantinos and De Caro, Angelo
+               and Enyeart, David and Ferris, Christopher and Laventman, Gennady
+               and Manevich, Yacov and Muralidharan, Srinivasan and Murthy, Chet
+               and Nguyen, Binh and Sethi, Manish and Singh, Gari and
+               Smith, Keith and Sorniotti, Alessandro and Stathakopoulou, Chrysoula
+               and Vukoli{\'c}, Marko and Weed Cocco, Sharon and Yellick, Jason},
+  title     = {Hyperledger Fabric: A Distributed Operating System for
+               Permissioned Blockchains},
+  booktitle = {Proceedings of the Thirteenth EuroSys Conference},
+  year      = {2018}
+}
+
+@inproceedings{ongaro2014raft,
+  author    = {Ongaro, Diego and Ousterhout, John},
+  title     = {In Search of an Understandable Consensus Algorithm},
+  booktitle = {USENIX Annual Technical Conference (ATC)},
+  year      = {2014}
+}
+
+@inproceedings{castro1999pbft,
+  author    = {Castro, Miguel and Liskov, Barbara},
+  title     = {Practical Byzantine Fault Tolerance},
+  booktitle = {Symposium on Operating Systems Design and Implementation (OSDI)},
+  year      = {1999}
+}
+
+% === Metodologia de benchmarking ==========================================
+
+@inproceedings{dinh2017blockbench,
+  author    = {Dinh, Tien Tuan Anh and Wang, Ji and Chen, Gang and Liu, Rui and
+               Ooi, Beng Chin and Tan, Kian-Lee},
+  title     = {{BLOCKBENCH}: A Framework for Analyzing Private Blockchains},
+  booktitle = {Proceedings of the ACM SIGMOD International Conference on
+               Management of Data},
+  year      = {2017}
+}
+
+@inproceedings{thakkar2018fabricperf,
+  author    = {Thakkar, Parth and Nathan, Senthil and Viswanathan, Balaji},
+  title     = {Performance Benchmarking and Optimizing Hyperledger Fabric
+               Blockchain Platform},
+  booktitle = {IEEE International Symposium on Modeling, Analysis, and
+               Simulation of Computer and Telecommunication Systems (MASCOTS)},
+  year      = {2018}
+}
+
+@misc{caliper,
+  author = {{Hyperledger Foundation}},
+  title  = {Hyperledger Caliper: A Blockchain Performance Benchmark Framework},
+  year   = {2024},
+  note   = {\url{https://hyperledger-caliper.github.io/caliper/}}
+}
+
+@misc{pgbench,
+  author = {{PostgreSQL Global Development Group}},
+  title  = {pgbench --- Run a Benchmark Test on {PostgreSQL}},
+  year   = {2024},
+  note   = {\url{https://www.postgresql.org/docs/16/pgbench.html}}
+}
+
+@misc{pgcrypto,
+  author = {{PostgreSQL Global Development Group}},
+  title  = {pgcrypto --- Cryptographic Functions},
+  year   = {2024},
+  note   = {\url{https://www.postgresql.org/docs/16/pgcrypto.html}}
+}
+
+% === Criptografia usada na implementação ==================================
+
+@techreport{rfc8032,
+  author      = {Josefsson, Simon and Liusvaara, Ilari},
+  title       = {Edwards-Curve Digital Signature Algorithm ({EdDSA})},
+  number      = {RFC 8032},
+  institution = {IETF},
+  year        = {2017},
+  url         = {https://www.rfc-editor.org/rfc/rfc8032}
+}
+
+% === A COMPLETAR no Bloco 4 ===============================================
+% Buscar 2-3 trabalhos brasileiros (SBSeg / SBRC / SBBD / Latinoware) sobre
+% blockchain permissionada aplicada a auditoria/rastreabilidade, para dialogar
+% com a comunidade do venue. Revisor da SBC valoriza isso.

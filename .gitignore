@@ -1,0 +1,35 @@
+# LaTeX
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.synctex.gz
+*.fdb_latexmk
+*.fls
+*.toc
+paper/artigo.pdf
+
+# Ambiente de análise
+.venv/
+__pycache__/
+*.pyc
+
+# Chaves de assinatura do checkpoint — nunca versionar
+arms/postgres/keys/
+*.pem
+*.key
+
+# Dados derivados (regeneráveis por `make analyze`)
+results/processed/
+
+# ...mas os logs por transação em results/raw/ são dado primário, não lixo
+!results/raw/**/*.log
+
+# Volumes e dumps locais
+*.tar
+*.dump
+data/
+
+# Notas de trabalho locais — não fazem parte do artefato
+PASSO-A-PASSO.md

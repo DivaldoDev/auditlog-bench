@@ -1,0 +1,307 @@
+% ===========================================================================
+% Full Paper — Latin.Science (trilha acadêmica do Latinoware)
+% Limite: 6-10 páginas, template SBC, revisão BLIND.
+%
+% REGRAS QUE NÃO PODEM SER VIOLADAS NA SUBMISSÃO:
+%   1. Nenhum dado de autoria no texto, nos agradecimentos ou nos METADADOS.
+%      São DOIS autores e DUAS afiliações a esconder.
+%   2. Nenhuma URL que identifique os autores (repositório, página pessoal).
+%      Usar link anonimizado / Zenodo restrito.
+%   3. 10 páginas é o teto absoluto, incluindo referências.
+%
+% Orçamento de páginas (soma 9,9 — deixa folga de 0,1 para o teto de 10):
+%   Resumo/Abstract .......... 0,4
+%   1 Introdução ............. 1,0
+%   2 Fundamentação .......... 1,3
+%   3 Trabalhos Relacionados . 0,9
+%   4 Arquitetura ............ 1,3   (Figura 1)
+%   5 Metodologia ............ 1,1
+%   6 Resultados ............. 2,0   (Figuras 2-4 + Tabela 1)
+%   7 Discussão + Ameaças .... 0,8   (Tabela 2)
+%   8 Conclusão .............. 0,3
+%   Referências .............. 0,8
+%
+% ESCOPO: braço único (PostgreSQL, três variantes). A comparação com DLT
+% permissionada é INDIRETA, por números publicados na literatura, e essa
+% limitação está declarada em Ameaças à Validade. Não reintroduzir seção de
+% braço Fabric.
+% ===========================================================================
+
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\usepackage[utf8]{inputenc}   % NÃO reintroduzir o \usepackage[latin1]{inputenc}
+                              % que vem no template original: ele sobrescreve o
+                              % utf8 e quebra todos os acentos.
+\usepackage[brazil]{babel}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+\sloppy
+
+\title{Onde colocar a ordenação: o custo da auditabilidade criptográfica
+em um log append-only em PostgreSQL}
+
+% --- BLOCO DE AUTORIA: manter anonimizado até a notificação de aceite ------
+\author{Autoria omitida para revisão cega}
+\address{Afiliação omitida para revisão cega}
+% --------------------------------------------------------------------------
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+% TODO(Bloco 4): escrever por último, com os números finais. Máx. 10 linhas.
+% Estrutura: contexto -> lacuna -> o que fizemos -> resultado quantitativo
+% principal (custo em % de throughput de cada mecanismo; ganho de A2 sobre A1
+% sob concorrência) -> implicação para quem decide entre RDBMS e DLT.
+\end{abstract}
+
+\begin{resumo}
+% TODO(Bloco 4): versão em português do abstract. Máx. 10 linhas.
+\end{resumo}
+
+% ===========================================================================
+\section{Introdução}
+% TODO(Bloco 4) — escrever por último.
+% Argumento em 5 movimentos:
+%  (1) Requisitos de auditabilidade e integridade verificável em sistemas de
+%      informação (regulatório, rastreabilidade, prova de não-adulteração).
+%  (2) A resposta reflexa da indústria tem sido adotar DLT, mesmo quando existe
+%      uma autoridade central confiável.
+%  (3) Wüst e Gervais [wust2018blockchain] mostram ANALITICAMENTE que a
+%      blockchain é dispensável nesse caso. O que falta não é a comparação
+%      RDBMS-contra-DLT (a literatura de benchmark já dá ordens de grandeza),
+%      mas o CUSTO INTERNO da auditabilidade no ramo centralizado: quanto se
+%      paga, e por qual mecanismo, para ter um log verificável em um SGBD.
+%  (4) Contribuição: implementação FOSS de log append-only verificável em
+%      PostgreSQL e avaliação experimental controlada de TRÊS variantes que
+%      diferem apenas em ONDE a ordenação verificável reside — nenhuma, na
+%      própria entrada, ou em um checkpoint de Merkle assinado em lote.
+%  (5) Achado principal: o custo dominante não é o do hash, é o da ORDEM TOTAL
+%      que o encadeamento estrito impõe às escritas; deslocar a ordenação para
+%      o checkpoint recupera a concorrência sem perder verificabilidade.
+%
+% Fechar com as contribuições em lista, explicitando o artefato aberto.
+
+% ===========================================================================
+\section{Fundamentação Teórica}
+% ESCREVER NO BLOCO 1 (em paralelo ao ferramental) — não depende de resultado.
+
+\subsection{Integridade verificável e logs append-only}
+% Encadeamento de hash; propriedade de tamper-evidence (não tamper-proof — a
+% distinção é importante e um revisor atento vai cobrar).
+% Certificate Transparency [rfc6962, rfc9162] e Trillian como precedente de
+% larga escala; immudb como produto.
+
+\subsection{Árvores de Merkle e provas de inclusão}
+% Merkle [merkle1987signature]. Definir raiz, caminho de auditoria, custo
+% O(log n) da prova de inclusão, e o papel da assinatura da raiz (EdDSA,
+% [rfc8032]) como âncora de não-repúdio.
+% Equação da construção da raiz + custo assintótico das três operações:
+% append, prova de inclusão, verificação completa.
+
+\subsection{O custo do consenso em blockchains permissionadas}
+% Hyperledger Fabric [androulaki2018fabric]: arquitetura
+% execute-order-validate; o papel do orderer, da política de endosso e da fase
+% de validação como fonte ESTRUTURAL de latência.
+% Raft [ongaro2014raft] (crash fault tolerance) vs. PBFT [castro1999pbft]
+% (byzantine fault tolerance) — e por que a escolha muda o custo.
+% ATENÇÃO: esta subseção é a base da comparação INDIRETA. Trazer aqui as ordens
+% de grandeza JÁ PUBLICADAS (Thakkar et al. [thakkar2018fabricperf], BLOCKBENCH
+% [dinh2017blockbench]) e deixar explícito que são números de terceiros, em
+% hardware de terceiros. Não escrever nada que sugira medição própria.
+
+\subsection{Modelo de decisão}
+% [wust2018blockchain]: a árvore de decisão. Posicionar nosso cenário-alvo
+% (escritor único, autoridade central confiável, exigência de auditabilidade
+% por terceiros) como exatamente o ramo em que a DLT é dispensável. É este
+% ramo — e só ele — que o artigo instrumenta.
+
+% ===========================================================================
+\section{Trabalhos Relacionados}
+% TODO(Bloco 4).
+% Três blocos:
+%  (a) SGBD com integridade criptográfica: SQL Ledger
+%      [antonopoulos2021sqlledger], QLDB [qldb], immudb [immudb].
+%      >>> LACUNA A EXPLORAR: são soluções proprietárias e de caixa fechada, e
+%      não decompõem o custo por mecanismo de integridade — não se sabe o que
+%      se paga pelo hash, pela ordenação e pela assinatura separadamente.
+%  (b) Híbridos banco/blockchain: BlockchainDB [elhindi2019blockchaindb],
+%      Veritas [gehrke2019veritas], FalconDB [peng2020falcondb].
+%  (c) Benchmarking de blockchain: BLOCKBENCH [dinh2017blockbench],
+%      Thakkar et al. [thakkar2018fabricperf], Caliper [caliper].
+%      >>> LACUNA: comparam blockchain com blockchain e reportam throughput e
+%      latência, mas não o CUSTO DE AUDITAR — verificação completa e prova de
+%      inclusão ficam fora da avaliação.
+% Fechar com um parágrafo dizendo, sem rodeio, o que este artigo faz que
+% nenhum dos anteriores faz: artefato aberto + custo atribuído a cada mecanismo
+% + custo da auditoria medido.
+% Incluir 2-3 trabalhos brasileiros (SBSeg/SBRC/SBBD/Latinoware) para dialogar
+% com a comunidade do venue.
+
+% ===========================================================================
+\section{Arquitetura}
+% Figura 1: as três variantes lado a lado, destacando ONDE a ordenação
+% verificável reside em cada uma. É a figura que carrega a tese.
+
+\subsection{Log criptográfico append-only em PostgreSQL}
+% Esquema das tabelas, canonicalização da pré-imagem (separador 0x1F para
+% eliminar ambiguidade de concatenação), cálculo de entry_hash em trigger
+% BEFORE INSERT, imposição de append-only em duas camadas (REVOKE no papel da
+% aplicação + trigger de guarda contra GRANT acidental).
+% Merkle no estilo RFC 6962: separação de domínio folha (0x00) / nó interno
+% (0x01) e promoção do nó ímpar sem rehash — justificar por que NÃO se duplica
+% o nó, como fazem implementações derivadas do Bitcoin.
+% Assinatura Ed25519 produzida FORA do banco: a chave privada não pode residir
+% no sistema cuja adulteração ela deve denunciar.
+
+\subsection{As três variantes e o eixo de comparação}
+% A decomposição é o instrumento do artigo — é ela que permite atribuir o
+% overhead a cada mecanismo em separado, e as três variantes diferem em UM
+% eixo só: onde vive a ordenação verificável.
+%
+% A0 — nenhuma: tabela comum, INSERT puro. Referência de custo zero.
+% A1 — na entrada: entry_hash = H(seq || ts || payload || prev_hash).
+% A2 — no checkpoint: entry_hash = H(seq || ts || payload), sem prev_hash; a
+%      raiz de Merkle do lote é encadeada à raiz anterior (root_chain_hash) e
+%      assinada.
+%
+% >>> ARGUMENTO CENTRAL, escrever com cuidado: o encadeamento estrito de A1
+% impõe uma ORDEM TOTAL sobre as escritas. Duas transações concorrentes leem o
+% mesmo prev_hash e produzem um garfo indistinguível de adulteração, o que
+% obriga a serializar os appends (aqui, por pg_advisory_xact_lock). Portanto A1
+% não mede o custo do SHA-256 — mede o custo de LINEARIZAR. A2 mostra que
+% deslocar a ordenação para um checkpoint em lote recupera a concorrência
+% mantendo a verificabilidade, no espírito do Signed Tree Head do Certificate
+% Transparency. Antecipa o revisor que perguntaria "por que não simplesmente
+% encadear?".
+% Declarar também a consequência honesta de A1: a cadeia é contínua em relação
+% à ordem de COMMIT, e o gap de seq deixado por uma transação abortada rompe a
+% continuidade aritmética.
+
+\subsection{Definição operacional e modelo de ameaça}
+% Definição única de "operação", usada em todas as medições: um append de
+% payload de 256 B com confirmação durável recebida pelo cliente — COMMIT com
+% synchronous_commit=on. Sem essa definição explícita nenhum número é
+% comparável, nem entre variantes.
+% Modelo de ameaça: tamper-evidence sob autoridade central. A fronteira é o
+% superusuário — nem o REVOKE nem a trigger de guarda o contêm — e é
+% exatamente essa fronteira que a assinatura externa da raiz endereça
+% parcialmente e que a DLT endereça por replicação.
+
+% ===========================================================================
+\section{Metodologia Experimental}
+
+\subsection{Ambiente}
+% Especificação exata de CPU/RAM/disco, versões (PostgreSQL, Docker, kernel),
+% cpusets disjuntos (sistema sob teste 0-7, gerador de carga 8-11) e limites de
+% memória por container.
+% Reportar a latência de fsync medida com pg_test_fsync: sem ela, nenhum
+% número de escrita durável é interpretável.
+
+\subsection{Cargas e fatores}
+% Fatores: variante {A0, A1, A2} x concorrência {10, 50, 200} x volume
+% pré-existente {0, 100k, 1M} = 27 células. A1 entra na matriz COMPLETA (e não
+% em uma célula só), porque é a comparação A1-A2 que carrega a tese.
+% 5 repetições independentes, 30 s de warm-up descartado, 300 s de medição,
+% ordem de execução aleatorizada, estado restaurado de snapshot entre
+% repetições.
+% Carga gerada por pgbench com scripts -f customizados e --log, para obter
+% latência POR TRANSAÇÃO (o relatório agregado não dá p95/p99).
+% Análise de sensibilidade: synchronous_commit on (principal) e off.
+
+\subsection{Métricas e tratamento estatístico}
+% Throughput (tx/s), latência p50/p95/p99 a partir do log por transação,
+% CPU/RAM amostrados a 1 Hz, overhead de disco por 100k registros.
+% Intervalos de confiança de 95% por bootstrap; comparação de distribuições de
+% latência por Mann-Whitney U (a distribuição não é normal — teste paramétrico
+% aqui seria um erro metodológico).
+% Critério de sanidade declarado: coeficiente de variação entre as 5
+% repetições abaixo de 10%; célula fora do limite é reexecutada.
+
+\subsection{Experimento de verificação de integridade}
+% Separado da carga. Verificação completa da cadeia, prova de inclusão pontual
+% e detecção de adulteração, em função do tamanho do log (10k / 100k / 1M).
+% A prova de inclusão é validada por um verificador independente em Python,
+% FORA do banco: é o que demonstra que a verificação não depende de confiar no
+% próprio sistema auditado.
+
+% ===========================================================================
+\section{Resultados}
+% Cada subseção responde a UMA pergunta que o revisor vai fazer. Cada
+% afirmação precisa vir com número e intervalo de confiança.
+
+\subsection{Custo da integridade}
+% Figura 2 + Tabela 1. É o resultado principal — vem primeiro.
+% PLACEHOLDER: "o hash por entrada custou <W2>% de throughput; o encadeamento
+% estrito, <W1>%, com <W1> >> <W2>."
+
+\subsection{Ordem total contra checkpoint em lote}
+% O achado de projeto, com número. PLACEHOLDER: "sob 200 clientes, A2 sustentou
+% <X> tx/s contra <Y> tx/s de A1, uma razão de <N>x, enquanto a diferença sob
+% 10 clientes foi de apenas <M>%." Mann-Whitney U com p reportado.
+% Discutir a forma da curva: A1 não escala com a concorrência por construção.
+
+\subsection{Latência}
+% Figura 3. PLACEHOLDER: p50/p95/p99 por variante e por nível de concorrência.
+% Atenção à cauda de A1 sob contenção do advisory lock.
+
+\subsection{Overhead de armazenamento e de recursos}
+% Tabela 1 (consolidada, para poupar página): MB por 100k registros e CPU/RAM
+% por variante.
+
+\subsection{Custo da auditoria}
+% Figura 4. PLACEHOLDER: "auditar 100.000 registros levou <T> s; a prova de
+% inclusão pontual, <P> ms, com crescimento compatível com O(log n)."
+% Reportar também a detecção de adulteração: a entrada rompida é LOCALIZADA,
+% não apenas detectada.
+
+% ===========================================================================
+\section{Discussão}
+% Tabela 2: matriz de decisão com os limiares medidos no eixo do RDBMS e as
+% ordens de grandeza publicadas no eixo da DLT — deixando visível qual coluna é
+% medição própria e qual é literatura.
+% Responder explicitamente: quando a DLT se justifica? Resposta honesta — a
+% ausência de um nó central confiável, não o desempenho. O artigo mostra o
+% preço da auditabilidade no ramo centralizado; não afirma que blockchain seja
+% inútil, e não deve ser lido como tal.
+% Implicação prática: para quem já tem autoridade central, a decisão de projeto
+% que importa não é "banco ou blockchain", é onde colocar a ordenação.
+
+\subsection{Ameaças à validade}
+% Ser exaustivo aqui INOCULA o artigo contra a rejeição. Listar:
+%  - AUSÊNCIA DE MEDIÇÃO PRÓPRIA DE DLT. Declarar sem eufemismo: a comparação
+%    com blockchain permissionada é indireta, baseada em números publicados por
+%    terceiros em hardware distinto, e portanto sustenta ordens de grandeza, não
+%    razões precisas. Medir uma DLT no mesmo envelope de recursos é trabalho
+%    futuro. Esta é a primeira limitação da lista, não a última.
+%  - Co-localização do gerador de carga e do sistema sob teste na mesma
+%    máquina, mitigada por cpusets disjuntos e limites de memória.
+%  - I/O virtualizado (WSL2 / ext4 sobre VHDX), mitigado pelo baseline de
+%    fsync e pela variante synchronous_commit=off.
+%  - Uma única carga de trabalho (append-only); não generalizável para
+%    workloads de atualização ou de leitura complexa.
+%  - Serialização de A1 por advisory lock: é UMA implementação da ordem total.
+%    Outras (fila única, sequência lógica) teriam constante diferente, mas a
+%    ordem total é imposta pela definição de A1, não pela implementação.
+%  - Modelo de ameaça: tamper-evidence sob autoridade central; não protege
+%    contra um administrador que reescreva log e checkpoints em conluio, o que
+%    é justamente onde a DLT tem valor.
+
+% ===========================================================================
+\section{Conclusão}
+% TODO(Bloco 4). Retomar a tese, o número principal e o trabalho futuro
+% (medição direta contra DLT no mesmo envelope, replicação do log, testemunhas
+% externas / gossip de raízes, workloads mistos).
+
+% ===========================================================================
+% Agradecimentos: SÓ na versão camera-ready. Identificam os autores.
+% ===========================================================================
+
+\bibliographystyle{sbc}
+\bibliography{refs}
+
+\end{document}
