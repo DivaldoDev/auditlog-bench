@@ -61,6 +61,16 @@ SELECT pg_temp.check('A1: elo n aponta para o entry_hash de n-1',
           JOIN auditlog.log_a1 b ON b.seq = a.seq - 1
          WHERE a.prev_hash <> b.entry_hash));
 
+-- seq vem da cabeça, não de uma sequência: tem de ser denso de 1 a n. Um gap
+-- aqui significaria número consumido fora da trava — o garfo de volta.
+SELECT pg_temp.check('A1: seq atribuída pela trigger é densa de 1 a 7',
+    (SELECT array_agg(seq ORDER BY seq) FROM auditlog.log_a1)
+        = ARRAY[1, 2, 3, 4, 5, 6, 7]::bigint[]);
+
+SELECT pg_temp.check('A1: cabeça da cadeia acompanha a última entrada',
+    (SELECT (head_seq, head_hash) FROM auditlog.chain_head WHERE id = 1)
+        = (SELECT (seq, entry_hash) FROM auditlog.log_a1 ORDER BY seq DESC LIMIT 1));
+
 -- ---------------------------------------------------------------------------
 -- A2 — checkpoint de Merkle
 -- ---------------------------------------------------------------------------
@@ -158,6 +168,19 @@ INSERT INTO auditlog.log_a2 (seq, payload) VALUES (3, '{"i": 3, "evento": "forja
 SELECT pg_temp.check('A2: substituição de conteúdo é detectada pela raiz de Merkle',
     (SELECT reason FROM auditlog.verify_checkpoints_a2())
         = 'raiz de Merkle não corresponde ao conteúdo do lote');
+
+-- (e) A1: truncamento da cauda. O que sobra continua encadeado e fecha sozinho
+-- — é o ataque que uma cadeia pura não vê. Quem denuncia é a cabeça, que o
+-- adversário teria de adulterar num segundo lugar. Fica por último porque
+-- destrói a carga de A1.
+DELETE FROM auditlog.log_a1 WHERE seq = 7;
+
+SELECT pg_temp.check('A1: cadeia dos 6 restantes ainda fecha entre si',
+    NOT EXISTS (SELECT 1 FROM auditlog.verify_chain_a1(1, 6)));
+
+SELECT pg_temp.check('A1: truncamento da cauda é detectado e localizado na cabeça',
+    (SELECT (broken_seq, reason) FROM auditlog.verify_chain_a1())
+        = (7::bigint, 'cauda truncada: a cabeça não corresponde à última entrada'::text));
 
 ALTER TABLE auditlog.log_a1 ENABLE TRIGGER trg_a1_append_only;
 ALTER TABLE auditlog.log_a2 ENABLE TRIGGER trg_a2_append_only;

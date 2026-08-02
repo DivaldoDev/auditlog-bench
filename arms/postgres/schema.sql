@@ -34,13 +34,34 @@ CREATE TABLE auditlog.log_a0 (
 -- comportamento sob concorrência, e medi-la isolada é o objetivo da variante.
 -- ---------------------------------------------------------------------------
 
+-- seq NÃO vem de sequência: em A1 a posição na cadeia É a posição no log, e uma
+-- sequência entrega números fora da ordem em que os appends se encadeiam. Quem
+-- atribui seq é a trigger, já sob a trava da cabeça da cadeia.
 CREATE TABLE auditlog.log_a1 (
-    seq        bigserial PRIMARY KEY,
+    seq        bigint      PRIMARY KEY,
     ts         timestamptz NOT NULL DEFAULT clock_timestamp(),
     payload    jsonb       NOT NULL,
     prev_hash  bytea       NOT NULL,
     entry_hash bytea       NOT NULL
 );
+
+-- Cabeça da cadeia de A1: última posição e último hash.
+--
+-- Existe por causa do nível de isolamento. Serializar com advisory lock não
+-- basta: em READ COMMITTED o snapshot do statement é tomado ANTES de a trigger
+-- adquirir o lock, então dois appends concorrentes leem o mesmo prev_hash e
+-- produzem um garfo — indistinguível de adulteração para o verificador.
+-- Travar ESTA linha resolve as duas coisas de uma vez, porque SELECT ... FOR
+-- UPDATE bloqueia e depois relê a versão mais recente já efetivada.
+CREATE TABLE auditlog.chain_head (
+    id        integer PRIMARY KEY DEFAULT 1,
+    head_seq  bigint  NOT NULL DEFAULT 0,
+    head_hash bytea   NOT NULL DEFAULT decode(repeat('00', 32), 'hex'),
+
+    CONSTRAINT ck_chain_head_singleton CHECK (id = 1)
+);
+
+INSERT INTO auditlog.chain_head (id) VALUES (1) ON CONFLICT DO NOTHING;
 
 -- ---------------------------------------------------------------------------
 -- A2 — hash por entrada, independente das demais, mais checkpoints de Merkle
@@ -114,6 +135,12 @@ GRANT USAGE ON SCHEMA auditlog TO auditlog_writer, auditlog_auditor;
 GRANT SELECT, INSERT ON auditlog.log_a0, auditlog.log_a1, auditlog.log_a2
     TO auditlog_writer;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA auditlog TO auditlog_writer;
+
+-- chain_head não é log: é o ponto de linearização de A1, e o escritor precisa
+-- de UPDATE nele para poder anexar. Isso não lhe dá poder sobre o que já foi
+-- gravado — avançar a cabeça sem inserir a entrada correspondente é justamente
+-- o que verify_chain_a1() denuncia.
+GRANT SELECT, UPDATE ON auditlog.chain_head TO auditlog_writer;
 
 REVOKE UPDATE, DELETE, TRUNCATE
     ON auditlog.log_a0, auditlog.log_a1, auditlog.log_a2, auditlog.merkle_checkpoint

@@ -1,0 +1,41 @@
+{
+  "variante": "a2",
+  "clientes": 4,
+  "jobs": 2,
+  "transacoes_por_cliente": 2500,
+  "comando": "docker exec auditlog_gen pgbench -n -M prepared -f /scripts/append_a2.sql -c 4 -j 2 -t 2500 -l --log-prefix=/raw/smoke/a2_c4_scon/pgbench",
+  "duracao_s": 3.821,
+  "linhas_de_log": 10000,
+  "linhas_descartadas": 0,
+  "entradas_gravadas": 10000,
+  "verificacao": {
+    "segundos": 0.135,
+    "quebras": 0
+  },
+  "ambiente": {
+    "sync_commit_solicitado": "on",
+    "pg_settings": {
+      "server_version": "16.14 (Debian 16.14-1.pgdg13+1)",
+      "synchronous_commit": "on",
+      "fsync": "on",
+      "shared_buffers": "1GB",
+      "wal_compression": "off",
+      "max_wal_size": "4GB",
+      "track_io_timing": "on",
+      "autovacuum": "on"
+    },
+    "imagem_sut": "sha256:081f1bc7bd5e143dbb6e487b710bbc27712cdcfaced4c071b8e47349aa1b4171",
+    "cpuset_sut": "0-7",
+    "mem_sut": "4294967296",
+    "cpuset_gen": "8-11",
+    "mem_gen": "1073741824",
+    "pgbench_version": "pgbench (PostgreSQL) 16.14 (Debian 16.14-1.pgdg13+1)",
+    "kernel": "6.6.114.1-microsoft-standard-WSL2",
+    "mem_total_kb": 11215964,
+    "loadavg": [
+      0.86181640625,
+      0.41357421875,
+      0.232421875
+    ]
+  }
+}

@@ -1,0 +1,118 @@
+# ===========================================================================
+# Envelope de medição — congelado em 31/07/2026 (ver docs/AMBIENTE.md, Passo 6)
+#
+# Alterar cpuset, mem_limit, versão da imagem ou qualquer parâmetro de
+# `command` invalida toda rodada já coletada. O `make env-check` compara o
+# estado real dos containers com estes valores e aborta se divergirem.
+#
+# Tudo roda numa máquina só: o isolamento entre sistema sob teste e gerador de
+# carga é feito por cpuset disjunto, e é isso que substitui o host separado.
+# ===========================================================================
+
+name: auditlog
+
+services:
+  sut:
+    image: postgres:16
+    container_name: auditlog_sut
+    cpuset: "0-7"
+    mem_limit: 4g
+    memswap_limit: 4g          # sem swap: uma rodada que paginar não é comparável
+    shm_size: 1g
+    environment:
+      POSTGRES_DB: auditlog
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: auditlog
+      # Único parâmetro que varia entre células (Passo 5 — sensibilidade de
+      # durabilidade). O driver recria o container quando ele muda.
+      SYNC_COMMIT: "${SYNC_COMMIT:-on}"
+    # Porta dedicada: 5432 já é usada por outro projeto no host.
+    ports:
+      - "127.0.0.1:5544:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./arms/postgres:/sql:ro
+      - ./results/raw:/raw
+    command:
+      - postgres
+      - -c
+      - synchronous_commit=${SYNC_COMMIT:-on}
+      - -c
+      - fsync=on
+      - -c
+      - shared_buffers=1GB
+      - -c
+      - effective_cache_size=3GB
+      - -c
+      - work_mem=16MB
+      - -c
+      - maintenance_work_mem=256MB
+      - -c
+      - max_connections=100
+      - -c
+      - max_wal_size=4GB
+      - -c
+      - min_wal_size=1GB
+      - -c
+      - checkpoint_timeout=15min
+      - -c
+      - checkpoint_completion_target=0.9
+      - -c
+      - wal_buffers=16MB
+      - -c
+      - wal_compression=off
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - track_io_timing=on
+      # Logging mínimo: o próprio log do servidor competiria por I/O com a
+      # carga medida.
+      - -c
+      - logging_collector=off
+      - -c
+      - log_min_duration_statement=-1
+      - -c
+      - log_statement=none
+      # Autovacuum fica LIGADO de propósito — desligá-lo mediria um regime que
+      # nenhuma instalação real usa. O comportamento é idêntico nas 3 variantes.
+      - -c
+      - autovacuum=on
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d auditlog"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks:
+      - bench
+
+  # Gerador de carga. Mesma imagem do SUT para que a versão do pgbench e a do
+  # servidor não divirjam. Fica em profile para não subir junto com o SUT.
+  gen:
+    image: postgres:16
+    container_name: auditlog_gen
+    profiles: ["gen"]
+    cpuset: "8-11"
+    mem_limit: 1g
+    memswap_limit: 1g
+    environment:
+      PGHOST: sut
+      PGPORT: "5432"
+      PGUSER: bench
+      PGPASSWORD: bench
+      PGDATABASE: auditlog
+    volumes:
+      - ./bench/pgbench:/scripts:ro
+      - ./results/raw:/raw
+    entrypoint: ["sleep", "infinity"]
+    depends_on:
+      sut:
+        condition: service_healthy
+    networks:
+      - bench
+
+volumes:
+  pgdata:
+
+networks:
+  bench:
+    name: auditlog_bench

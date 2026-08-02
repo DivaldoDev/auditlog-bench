@@ -49,16 +49,22 @@ $$;
 -- ---------------------------------------------------------------------------
 -- A1 — encadeamento estrito
 --
--- O advisory lock transacional serializa os appends. Sem ele, duas transações
--- concorrentes leriam o mesmo prev_hash e produziriam um garfo na cadeia — que
--- é indistinguível de adulteração para o verificador. Essa serialização é o
--- custo que a variante A1 existe para medir, e não um detalhe de implementação
--- a ser otimizado.
+-- A serialização dos appends é a trava da linha de auditlog.chain_head, e não
+-- um advisory lock. A diferença não é estilística: o advisory lock serializa,
+-- mas em READ COMMITTED o snapshot do statement é tomado ANTES de a trigger
+-- adquirir a trava, então o SELECT que buscava o último entry_hash podia não
+-- enxergar o append que acabou de efetivar. Duas transações liam o mesmo
+-- prev_hash e produziam um garfo — indistinguível de adulteração para o
+-- verificador. SELECT ... FOR UPDATE bloqueia e depois RELÊ a versão mais
+-- recente já efetivada, o que fecha a janela e serializa de uma vez só.
 --
--- Consequência a declarar no artigo: a cadeia é contínua em relação à ordem de
--- COMMIT, e o gap de seq deixado por uma transação abortada rompe a
--- verificação. Por isso a verificação percorre a ordem de seq materializada, e
--- não o intervalo aritmético.
+-- Essa serialização é o custo que a variante A1 existe para medir, e não um
+-- detalhe de implementação a ser otimizado.
+--
+-- seq também sai da cabeça, não de uma sequência: sequência entrega números
+-- fora da ordem em que os appends se encadeiam, e o número consumido por uma
+-- transação abortada deixaria um gap. Vindo da cabeça, o rollback desfaz
+-- posição e hash juntos — a cadeia fica densa e sem garfo por construção.
 -- ---------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION auditlog.trg_log_a1_hash()
@@ -66,30 +72,40 @@ RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 DECLARE
+    v_seq  bigint;
     v_prev bytea;
 BEGIN
-    PERFORM pg_advisory_xact_lock(hashtext('auditlog.log_a1'));
+    SELECT head_seq, head_hash INTO v_seq, v_prev
+      FROM auditlog.chain_head
+     WHERE id = 1
+       FOR UPDATE;
 
-    SELECT entry_hash INTO v_prev
-      FROM auditlog.log_a1
-     ORDER BY seq DESC
-     LIMIT 1;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'auditlog.chain_head ausente: schema.sql não foi carregado';
+    END IF;
 
-    -- Raiz da cadeia: 32 bytes zerados, para que a primeira entrada tenha a
-    -- mesma forma de pré-imagem que todas as outras.
+    -- Raiz da cadeia: 32 bytes zerados (o DEFAULT de head_hash), para que a
+    -- primeira entrada tenha a mesma forma de pré-imagem que todas as outras.
     -- decode/hex e não repeat('\000',32): com standard_conforming_strings ligado
     -- aquele literal produziria os quatro caracteres "\000", não um byte nulo.
-    v_prev := COALESCE(v_prev, decode(repeat('00', 32), 'hex'));
-
+    NEW.seq        := v_seq + 1;
     NEW.prev_hash  := v_prev;
     NEW.entry_hash := digest(
         auditlog.entry_preimage(NEW.seq, NEW.ts, NEW.payload, v_prev), 'sha256');
+
+    UPDATE auditlog.chain_head
+       SET head_seq  = NEW.seq,
+           head_hash = NEW.entry_hash
+     WHERE id = 1;
 
     RETURN NEW;
 END
 $$;
 
-CREATE TRIGGER trg_log_a1_hash
+-- OR REPLACE em todas as triggers: o arquivo precisa ser recarregável sobre um
+-- banco já inicializado, senão o harness não consegue realinhar o SUT com o
+-- código sem destruir o volume.
+CREATE OR REPLACE TRIGGER trg_log_a1_hash
     BEFORE INSERT ON auditlog.log_a1
     FOR EACH ROW EXECUTE FUNCTION auditlog.trg_log_a1_hash();
 
@@ -108,7 +124,7 @@ BEGIN
 END
 $$;
 
-CREATE TRIGGER trg_log_a2_hash
+CREATE OR REPLACE TRIGGER trg_log_a2_hash
     BEFORE INSERT ON auditlog.log_a2
     FOR EACH ROW EXECUTE FUNCTION auditlog.trg_log_a2_hash();
 
@@ -126,11 +142,11 @@ BEGIN
 END
 $$;
 
-CREATE TRIGGER trg_a0_append_only BEFORE UPDATE OR DELETE ON auditlog.log_a0
+CREATE OR REPLACE TRIGGER trg_a0_append_only BEFORE UPDATE OR DELETE ON auditlog.log_a0
     FOR EACH STATEMENT EXECUTE FUNCTION auditlog.trg_append_only();
-CREATE TRIGGER trg_a1_append_only BEFORE UPDATE OR DELETE ON auditlog.log_a1
+CREATE OR REPLACE TRIGGER trg_a1_append_only BEFORE UPDATE OR DELETE ON auditlog.log_a1
     FOR EACH STATEMENT EXECUTE FUNCTION auditlog.trg_append_only();
-CREATE TRIGGER trg_a2_append_only BEFORE UPDATE OR DELETE ON auditlog.log_a2
+CREATE OR REPLACE TRIGGER trg_a2_append_only BEFORE UPDATE OR DELETE ON auditlog.log_a2
     FOR EACH STATEMENT EXECUTE FUNCTION auditlog.trg_append_only();
 
 -- ---------------------------------------------------------------------------
@@ -217,8 +233,12 @@ $$;
 -- A1: revalidação sequencial da cadeia. Retorna a primeira entrada em que a
 -- cadeia rompe, ou nenhuma linha se o intervalo está íntegro.
 --
--- Percorre a ordem materializada de seq (e não seq+1 aritmético) para não
--- acusar falso positivo nos gaps deixados por transações abortadas.
+-- Percorre a ordem materializada de seq (e não seq+1 aritmético) porque um
+-- intervalo pedido pelo chamador pode começar em qualquer lugar do log.
+--
+-- Na verificação do log INTEIRO ainda se confere a cabeça: apagar as últimas
+-- entradas deixa uma cadeia que continua fechando sozinha, e só a cabeça — que
+-- o adversário teria de adulterar em separado — denuncia o truncamento.
 CREATE OR REPLACE FUNCTION auditlog.verify_chain_a1(
     p_from_seq bigint DEFAULT 1,
     p_to_seq   bigint DEFAULT NULL
@@ -227,9 +247,11 @@ RETURNS TABLE (broken_seq bigint, reason text)
 LANGUAGE plpgsql STABLE
 AS $$
 DECLARE
-    r         record;
-    v_prev    bytea := NULL;
+    r          record;
+    v_prev     bytea := NULL;
     v_expected bytea;
+    v_last_seq bigint := NULL;
+    v_head     record;
 BEGIN
     FOR r IN
         SELECT seq, ts, payload, prev_hash, entry_hash
@@ -253,8 +275,25 @@ BEGIN
             RETURN;
         END IF;
 
-        v_prev := r.entry_hash;
+        v_prev     := r.entry_hash;
+        v_last_seq := r.seq;
     END LOOP;
+
+    IF p_from_seq > 1 OR p_to_seq IS NOT NULL THEN
+        RETURN;                       -- sufixo/janela: não há cabeça a conferir
+    END IF;
+
+    SELECT head_seq, head_hash INTO v_head FROM auditlog.chain_head WHERE id = 1;
+
+    IF v_last_seq IS NULL THEN        -- log vazio
+        IF v_head.head_seq <> 0 THEN
+            RETURN QUERY SELECT v_head.head_seq,
+                'log vazio, mas a cabeça aponta para uma entrada'::text;
+        END IF;
+    ELSIF v_last_seq <> v_head.head_seq OR v_prev <> v_head.head_hash THEN
+        RETURN QUERY SELECT v_head.head_seq,
+            'cauda truncada: a cabeça não corresponde à última entrada'::text;
+    END IF;
 END
 $$;
 
