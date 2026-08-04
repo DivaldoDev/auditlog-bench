@@ -15,7 +15,10 @@ paper/artigo.pdf
 __pycache__/
 *.pyc
 
-# Chaves de assinatura do checkpoint — nunca versionar
+# Chaves de assinatura do checkpoint — nunca versionar a privada.
+# A PÚBLICA (keys/*.pub) é versionada de propósito: sem ela ninguém reproduz a
+# atestação das raízes, e ela não dá poder algum a quem a tem.
+keys/*.key
 arms/postgres/keys/
 *.pem
 *.key

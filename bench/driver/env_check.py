@@ -4,7 +4,8 @@
 Só biblioteca padrão, de propósito — o portão não pode depender de um venv que
 pode ele mesmo estar quebrado.
 
-Os valores em FROZEN foram congelados em 31/07/2026. Divergir de qualquer um
+Os valores em FROZEN foram congelados em 31/07/2026, com o arquivamento de WAL
+acrescentado em 03/08/2026 (última alteração admitida). Divergir de qualquer um
 deles descarta as rodadas já coletadas (docs/AMBIENTE.md, Passo 6), então aqui
 divergência é erro, não aviso.
 
@@ -30,6 +31,9 @@ FROZEN = {
     "pg_major": 16,
     "sut": {"name": "auditlog_sut", "cpuset": "0-7", "mem_bytes": 4 * 1024**3},
     "gen": {"name": "auditlog_gen", "cpuset": "8-11", "mem_bytes": 1 * 1024**3},
+    # A instância de recuperação recebe o MESMO envelope do SUT: t_rec medido em
+    # máquina mais folgada que a de operação descreveria outro sistema.
+    "rec": {"name": "auditlog_rec", "cpuset": "0-7", "mem_bytes": 4 * 1024**3},
     # Parâmetros do servidor que, mudando, mudam o significado do número.
     "pg_settings": {
         "fsync": "on",
@@ -37,9 +41,15 @@ FROZEN = {
         "wal_compression": "off",
         "track_io_timing": "on",
         "autovacuum": "on",
+        # Redundância: sem estes três não existe braço de recuperação, e ligá-los
+        # no meio da coleta invalidaria as células de escrita já medidas.
+        "wal_level": "replica",
+        "archive_mode": "on",
+        "archive_command": "test ! -f /archive/%f && cp %p /archive/%f",
     },
-    # Espaço livre mínimo: a célula de 1M registros nas 3 variantes mais WAL.
-    "min_free_gb": 20,
+    # Espaço livre mínimo: a célula de 1M registros nas 3 variantes, mais WAL,
+    # mais as cópias base e o arquivo de WAL do braço de recuperação.
+    "min_free_gb": 30,
     # Acima disso a máquina não está livre e a cauda de latência mente.
     "max_loadavg1": 1.5,
 }
@@ -108,6 +118,24 @@ def check_host():
     raw = REPO / "results" / "raw"
     check("results/raw gravável", os.access(raw, os.W_OK), str(raw))
 
+    # As raízes assinadas NÃO ficam sob results/raw: aquele diretório é montado
+    # rw dentro do SUT (é lá que o pgbench escreve). Âncora ao alcance do
+    # sistema que ela deve denunciar não prova nada, e é por isso que
+    # results/anchors/ não aparece em nenhum volume do compose.
+    anchors = REPO / "results" / "anchors"
+    check(
+        "results/anchors fora do alcance do SUT",
+        anchors.is_dir() and os.access(anchors, os.W_OK),
+        str(anchors) if anchors.is_dir() else "ausente — criar antes de assinar",
+    )
+
+    pub = REPO / "keys" / "checkpoint_ed25519.pub"
+    check(
+        "chave pública de checkpoint presente",
+        pub.is_file(),
+        str(pub) if pub.is_file() else "ausente — rodar `make keygen`",
+    )
+
 
 def check_containers(require_up):
     if not shutil.which("docker"):
@@ -121,7 +149,7 @@ def check_containers(require_up):
     check("daemon do docker no ar", True)
 
     running = [n for n in docker("ps", "--format", "{{.Names}}").splitlines() if n]
-    nossos = {FROZEN["sut"]["name"], FROZEN["gen"]["name"]}
+    nossos = {FROZEN[p]["name"] for p in ("sut", "gen", "rec")}
     estranhos = [n for n in running if n not in nossos]
     check(
         "nenhum container de outro projeto no ar",
@@ -129,12 +157,13 @@ def check_containers(require_up):
         "parar antes de medir: " + ", ".join(estranhos) if estranhos else "",
     )
 
-    for papel in ("sut", "gen"):
+    for papel in ("sut", "gen", "rec"):
         esperado = FROZEN[papel]
         nome = esperado["name"]
         if nome not in running:
-            # O gerador só existe durante a carga; o SUT é exigido pelos alvos
-            # de medição, que passam --up.
+            # O gerador só existe durante a carga e a instância de recuperação só
+            # durante o braço R; o SUT é exigido pelos alvos de medição, que
+            # passam --up.
             check(
                 f"{nome} no ar",
                 not (require_up and papel == "sut"),
@@ -192,6 +221,40 @@ def check_server():
     # precisa ficar registrado junto do resultado.
     sc = show("synchronous_commit")
     results.append((True, f"synchronous_commit={sc}", "fator do experimento"))
+
+    check_redundancy(nome)
+
+
+def check_redundancy(nome):
+    """Redundância viva, não apenas configurada.
+
+    `archive_mode=on` com destino não gravável não é erro de inicialização: o
+    arquivador falha em silêncio e reexecuta, o WAL se acumula no PGDATA e a
+    coleta corre a noite inteira produzindo células sem cópia de recuperação.
+    Descobrir isso no braço R, em 05/08, seria descobrir tarde.
+    """
+    for caminho in ("/archive", "/backup"):
+        p = subprocess.run(
+            ["docker", "exec", "-u", "postgres", nome, "test", "-w", caminho],
+            capture_output=True, text=True)
+        check(
+            f"{caminho} gravável pelo postgres",
+            p.returncode == 0,
+            "sem permissão — `make redundancy-init`" if p.returncode else "",
+        )
+
+    linha = docker(
+        "exec", nome, "psql", "-U", "postgres", "-d", "auditlog", "-Atc",
+        "select coalesce(last_archived_wal,''), coalesce(last_failed_wal,''), "
+        "failed_count from pg_stat_archiver",
+    )
+    arquivado, falhou, falhas = (linha.split("|") + ["", "", "0"])[:3]
+    check(
+        "arquivador de WAL sem falha pendente",
+        not falhou or falhou <= arquivado,
+        f"último arquivado={arquivado or '-'}, última falha={falhou or '-'}, "
+        f"falhas acumuladas={falhas}",
+    )
 
 
 def main():

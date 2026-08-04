@@ -18,18 +18,31 @@ ARGS        ?=
 export SYNC_COMMIT
 
 .PHONY: help env-check up down db-init db-reload verify bench-smoke bench-matrix \
-        analyze fsync-probe reset shell clean
+        analyze fsync-probe reset shell clean keygen redundancy-init checkpoint \
+        attest bench-recover bench-recover-smoke
 
 help:
 	@echo 'Alvos:'
 	@echo '  env-check     confere o envelope congelado (RAM, cpuset, parâmetros do PG)'
 	@echo '  up            sobe o SUT no envelope; SYNC_COMMIT=on|off'
 	@echo '  down          derruba SUT e gerador (o volume de dados fica)'
-	@echo '  db-init       carrega schema, funções e papel do gerador'
+	@echo '  db-init       carrega schema, funções, injeção de ataques e papel do gerador'
 	@echo '  db-reload     recria o schema do zero (APAGA os dados do SUT)'
 	@echo '  verify        testes de integridade e de adulteração em banco descartável'
-	@echo '  bench-smoke   Gate A: 10k appends por variante + CSV de latência por transação'
-	@echo '  bench-matrix  Bloco 2: matriz completa, 5 repetições, retomável'
+	@echo ''
+	@echo '  Recuperação verificável (experimento principal):'
+	@echo '  keygen        gera o par Ed25519 em keys/ (privada nunca versionada)'
+	@echo '  checkpoint    fecha lotes e ASSINA as raízes em results/anchors/'
+	@echo '                VARIANT=a1|a2 INTERVAL=10000 LABEL=atual'
+	@echo '  attest        verificador externo atesta o estado contra as raízes assinadas'
+	@echo '                VARIANT=a1|a2 CONTAINER=auditlog_sut|auditlog_rec'
+	@echo '  bench-recover-smoke  Gate A: um incidente de ponta a ponta em 10k'
+	@echo '  bench-recover Bloco 2: braço R completo, 3 repetições, retomável'
+	@echo ''
+	@echo '  Custo de escrita em regime (evidência de apoio):'
+	@echo '  bench-smoke   10k appends por variante + CSV de latência por transação'
+	@echo '  bench-matrix  matriz de 18 células, 5 repetições, retomável'
+	@echo ''
 	@echo '  analyze       percentis, intervalos de confiança e figuras'
 	@echo '  fsync-probe   caracteriza o disco (pg_test_fsync) em results/raw/env/'
 	@echo '  reset         zera as três variantes; PRELOAD=100000 para semear volume'
@@ -68,6 +81,49 @@ verify: up-quiet
 	@$(PSQL) -d auditlog_test -f /sql/functions.sql >/dev/null
 	@$(PSQL) -d auditlog_test -f /sql/test_integrity.sql
 	@$(PSQL) -d postgres -c 'drop database auditlog_test' >/dev/null
+
+# ---------------------------------------------------------------------------
+# Recuperação verificável
+# ---------------------------------------------------------------------------
+
+VARIANT   ?= a2
+INTERVAL  ?= 10000
+LABEL     ?= atual
+CONTAINER ?= $(SUT)
+
+# A chave privada fica em keys/ e NUNCA entra no repositório nem no volume do
+# banco. Gerar de novo com FORCE=1 invalida toda âncora já assinada.
+keygen:
+	@$(PY) -c 'import sys; sys.path.insert(0, "bench"); \
+	  from verifier import signing; \
+	  print("chave pública:", signing.keygen(force=bool("$(FORCE)")))'
+
+redundancy-init: up-quiet
+	@cd $(DRIVER) && $(PY) -c 'import harness; harness.redundancy_init()'
+	@echo '/archive e /backup prontos; results/anchors/ criado'
+
+checkpoint: up-quiet
+	@$(PY) $(DRIVER)/checkpointer.py --variant $(VARIANT) \
+	    --interval $(INTERVAL) --label $(LABEL) $(ARGS)
+
+attest: up-quiet
+	@$(PY) bench/verifier/verify.py attest --variant $(VARIANT) \
+	    --container $(CONTAINER) --label $(LABEL) $(ARGS)
+
+bench-recover-smoke: env-check
+	@test -f $(DRIVER)/recover.py || { \
+	  echo 'driver de recuperação ainda não existe (Bloco 1)'; exit 1; }
+	@cd $(DRIVER) && $(PY) recover.py --smoke $(ARGS)
+
+bench-recover:
+	@test -f $(DRIVER)/recover.py || { \
+	  echo 'driver de recuperação ainda não existe (Bloco 1)'; exit 1; }
+	@$(PY) $(DRIVER)/env_check.py --up
+	@cd $(DRIVER) && $(PY) recover.py $(ARGS)
+
+# ---------------------------------------------------------------------------
+# Custo de escrita em regime
+# ---------------------------------------------------------------------------
 
 bench-smoke: env-check
 	@cd $(DRIVER) && $(PY) smoke.py $(ARGS)

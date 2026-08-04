@@ -11,13 +11,20 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 RAW = REPO / "results" / "raw"
 
+# As raízes assinadas ficam FORA de results/raw porque results/raw é montado rw
+# dentro do SUT. Nenhum volume do compose alcança este diretório.
+ANCHORS = REPO / "results" / "anchors"
+KEYS = REPO / "keys"
+
 SUT = "auditlog_sut"
 GEN = "auditlog_gen"
+REC = "auditlog_rec"
 DB = "auditlog"
 VARIANTS = ("a0", "a1", "a2")
 
@@ -63,10 +70,72 @@ def sut_up(sync_commit="on"):
     if SUT in run(["docker", "ps", "--format", "{{.Names}}"]).split():
         atual = psql("show synchronous_commit")
     if atual == sync_commit:
+        redundancy_init()
         return
     compose("up", "-d", "--force-recreate" if atual else "--no-recreate", "sut",
             sync_commit=sync_commit)
     compose("up", "-d", "--wait", "sut", sync_commit=sync_commit)
+    redundancy_init()
+
+
+# ---------------------------------------------------------------------------
+# Redundância — o outro pilar da recuperação verificável
+#
+# Cripto sem redundância detecta e não recupera; redundância sem cripto recupera
+# e não prova. As funções abaixo cuidam do segundo pilar.
+# ---------------------------------------------------------------------------
+
+
+def redundancy_init():
+    """Prepara /archive e /backup dentro do SUT.
+
+    Volume nomeado do Docker nasce de root, e a imagem do PostgreSQL só ajusta a
+    dona do PGDATA. Sem este chown o `archive_command` falha em silêncio: o
+    arquivador reexecuta para sempre, o WAL empilha no PGDATA e a coleta produz
+    células que não têm de onde ser recuperadas. `make env-check` também confere
+    isto, mas prevenir aqui é mais barato que abortar lá.
+    """
+    run(["docker", "exec", "-u", "root", SUT, "bash", "-c",
+         "mkdir -p /archive /backup && chown postgres:postgres /archive /backup "
+         "&& chmod 750 /archive /backup"])
+    ANCHORS.mkdir(parents=True, exist_ok=True)
+
+
+def wal_flush(timeout_s=60):
+    """Força a troca de segmento e espera o arquivamento alcançá-la.
+
+    Chamado DEPOIS do último append legítimo e ANTES da injeção do ataque. Sem
+    isso, a cauda do log ficaria num segmento ainda não arquivado e o RPO_v
+    mediria o tamanho do segmento de WAL (16 MiB), não a variante — o
+    `archive_timeout=0` do envelope é o que joga essa decisão para cá.
+    """
+    alvo = psql("select pg_walfile_name(pg_switch_wal())")
+    for _ in range(timeout_s * 4):
+        arquivado = psql("select coalesce(last_archived_wal, '') "
+                         "from pg_stat_archiver")
+        if arquivado >= alvo:
+            return alvo
+        falhou = psql("select coalesce(last_failed_wal, '') from pg_stat_archiver")
+        if falhou and falhou >= alvo:
+            raise SystemExit(f"arquivamento de {alvo} falhou — ver /archive no SUT")
+        time.sleep(0.25)
+    raise SystemExit(f"arquivamento de {alvo} não concluiu em {timeout_s}s")
+
+
+def basebackup(label):
+    """Cópia base para restauração, tirada de dentro do SUT.
+
+    `-X none`: o WAL vem do arquivo, que é o arranjo clássico de PITR e o que
+    permite escolher o instante-alvo depois. `-c fast` evita esperar o checkpoint
+    espontâneo — o custo do backup não entra em MTTR_v (é pré-incidente), mas
+    esperar 15 min por rodada tornaria o braço R inviável em uma noite.
+    """
+    destino = f"/backup/{label}"
+    run(["docker", "exec", "-u", "postgres", SUT, "bash", "-c",
+         f"rm -rf {destino} && pg_basebackup -h /var/run/postgresql -U postgres "
+         f"-D {destino} -X none -c fast --format=plain"])
+    tamanho = run(["docker", "exec", SUT, "du", "-sb", destino]).split()[0]
+    return destino, int(tamanho)
 
 
 def db_init(force=False):
@@ -83,12 +152,12 @@ def db_init(force=False):
         psql("drop schema if exists auditlog cascade")
         existe = "0"
     if existe == "0":
-        for arquivo in ("schema.sql", "functions.sql", "bench_role.sql"):
+        for arquivo in ("schema.sql", "functions.sql", "tamper.sql", "bench_role.sql"):
             psql(None, file=f"/sql/{arquivo}")
     else:
-        # bench_role e functions são CREATE OR REPLACE / guardados por DO —
+        # bench_role, functions e tamper são CREATE OR REPLACE / guardados por DO —
         # recarregar é seguro e mantém o container alinhado com o working tree.
-        for arquivo in ("functions.sql", "bench_role.sql"):
+        for arquivo in ("functions.sql", "tamper.sql", "bench_role.sql"):
             psql(None, file=f"/sql/{arquivo}")
 
 

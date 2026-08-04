@@ -9,22 +9,23 @@
 %      Usar link anonimizado / Zenodo restrito.
 %   3. 10 páginas é o teto absoluto, incluindo referências.
 %
-% Orçamento de páginas (soma 9,9 — deixa folga de 0,1 para o teto de 10):
+% Orçamento de páginas (soma 9,7 — deixa folga de 0,3 para o teto de 10):
 %   Resumo/Abstract .......... 0,4
 %   1 Introdução ............. 1,0
-%   2 Fundamentação .......... 1,3
-%   3 Trabalhos Relacionados . 0,9
+%   2 Fundamentação .......... 1,2
+%   3 Trabalhos Relacionados . 0,7
 %   4 Arquitetura ............ 1,3   (Figura 1)
 %   5 Metodologia ............ 1,1
-%   6 Resultados ............. 2,0   (Figuras 2-4 + Tabela 1)
+%   6 Resultados ............. 2,1   (Figuras 2-4 + Tabela 1)
 %   7 Discussão + Ameaças .... 0,8   (Tabela 2)
 %   8 Conclusão .............. 0,3
 %   Referências .............. 0,8
 %
-% ESCOPO: braço único (PostgreSQL, três variantes). A comparação com DLT
-% permissionada é INDIRETA, por números publicados na literatura, e essa
-% limitação está declarada em Ameaças à Validade. Não reintroduzir seção de
-% braço Fabric.
+% ESCOPO: braço único (PostgreSQL, três variantes). O objeto medido é o CUSTO DE
+% RECUPERAÇÃO VERIFICÁVEL; o custo de escrita em regime é evidência de apoio. A
+% comparação com DLT permissionada é INDIRETA, por números publicados na
+% literatura, e essa limitação é o PRIMEIRO item de Ameaças à Validade. Não
+% reintroduzir seção de braço Fabric.
 % ===========================================================================
 
 \documentclass[12pt]{article}
@@ -40,8 +41,8 @@
 
 \sloppy
 
-\title{Onde colocar a ordenação: o custo da auditabilidade criptográfica
-em um log append-only em PostgreSQL}
+\title{Blockchain Permissionada é Necessária? Uma Avaliação Empírica do Custo
+de Recuperação Verificável de Integridade em Bancos de Dados Relacionais}
 
 % --- BLOCO DE AUTORIA: manter anonimizado até a notificação de aceite ------
 \author{Autoria omitida para revisão cega}
@@ -53,55 +54,88 @@ em um log append-only em PostgreSQL}
 \maketitle
 
 \begin{abstract}
-% TODO(Bloco 4): escrever por último, com os números finais. Máx. 10 linhas.
-% Estrutura: contexto -> lacuna -> o que fizemos -> resultado quantitativo
-% principal (custo em % de throughput de cada mecanismo; ganho de A2 sobre A1
-% sob concorrência) -> implicação para quem decide entre RDBMS e DLT.
+% TODO(Bloco 4'): escrever por último, com os números finais. Máx. 10 linhas.
+% Estrutura: contexto -> lacuna (ninguém mediu o custo de RECUPERAR, só o de
+% detectar) -> o que fizemos -> resultado quantitativo principal (MTTR
+% verificável por variante e sua decomposição; o que acontece sem âncora
+% criptográfica) -> resposta à pergunta do título.
+%
+% ATENÇÃO: o Resumo precisa dizer, explicitamente, que a pergunta do título é
+% respondida por CRITÉRIO mais CUSTO MEDIDO DA ALTERNATIVA CENTRALIZADA — que é
+% o método de [wust2018blockchain] — e não por medição de DLT. Prometer no
+% título uma comparação medida que o artigo não faz é o caminho mais curto para
+% a rejeição.
 \end{abstract}
 
 \begin{resumo}
-% TODO(Bloco 4): versão em português do abstract. Máx. 10 linhas.
+% TODO(Bloco 4'): versão em português do abstract. Máx. 10 linhas.
 \end{resumo}
 
 % ===========================================================================
 \section{Introdução}
-% TODO(Bloco 4) — escrever por último.
-% Argumento em 5 movimentos:
+% TODO(Bloco 4') — escrever por último.
+% Argumento em 6 movimentos:
 %  (1) Requisitos de auditabilidade e integridade verificável em sistemas de
 %      informação (regulatório, rastreabilidade, prova de não-adulteração).
 %  (2) A resposta reflexa da indústria tem sido adotar DLT, mesmo quando existe
 %      uma autoridade central confiável.
 %  (3) Wüst e Gervais [wust2018blockchain] mostram ANALITICAMENTE que a
-%      blockchain é dispensável nesse caso. O que falta não é a comparação
-%      RDBMS-contra-DLT (a literatura de benchmark já dá ordens de grandeza),
-%      mas o CUSTO INTERNO da auditabilidade no ramo centralizado: quanto se
-%      paga, e por qual mecanismo, para ter um log verificável em um SGBD.
-%  (4) Contribuição: implementação FOSS de log append-only verificável em
-%      PostgreSQL e avaliação experimental controlada de TRÊS variantes que
-%      diferem apenas em ONDE a ordenação verificável reside — nenhuma, na
-%      própria entrada, ou em um checkpoint de Merkle assinado em lote.
-%  (5) Achado principal: o custo dominante não é o do hash, é o da ORDEM TOTAL
-%      que o encadeamento estrito impõe às escritas; deslocar a ordenação para
-%      o checkpoint recupera a concorrência sem perder verificabilidade.
+%      blockchain é dispensável nesse caso, e o fazem por critério mais custo,
+%      sem medir as duas alternativas no mesmo hardware. Este artigo usa o mesmo
+%      método e instrumenta o ramo centralizado.
+%  (4) >>> A LACUNA, e é ela que justifica o artigo: a literatura de logs
+%      criptográficos mede DETECÇÃO — verificação de cadeia, prova de inclusão.
+%      Detectar não é recuperar. Um log que denuncia a adulteração e não permite
+%      voltar a um estado comprovadamente íntegro não atende ao requisito de
+%      auditoria que motivou sua adoção. O custo de RECUPERAR de forma
+%      verificável não está medido em nenhum dos lados da comparação.
+%  (5) Contribuição: (a) implementação FOSS de log append-only verificável em
+%      PostgreSQL em três variantes; (b) definição operacional de recuperação
+%      verificável e um experimento que a mede, decomposta em detecção,
+%      localização, restauração e atestação externa; (c) o custo de escrita em
+%      regime da capacidade; (d) matriz de decisão que separa o que é medição
+%      própria do que é literatura.
+%  (6) Achado principal, em duas partes:
+%      - encadeamento criptográfico dá TAMPER-EVIDENCE, não recuperação;
+%        recuperar exige redundância independente, e sem a âncora assinada o
+%        PITR não tem sequer alvo temporal (é o resultado da variante A0);
+%      - o custo de recuperação NÃO cresce com o tamanho do log quando a
+%        ordenação verificável está no checkpoint: fica limitado pela janela do
+%        checkpoint, enquanto o encadeamento estrito paga proporcionalmente à
+%        distância entre a adulteração e a cauda.
 %
 % Fechar com as contribuições em lista, explicitando o artefato aberto.
 
 % ===========================================================================
 \section{Fundamentação Teórica}
-% ESCREVER NO BLOCO 1 (em paralelo ao ferramental) — não depende de resultado.
+% ESCREVER NO BLOCO 1' (em paralelo ao ferramental) — não depende de resultado.
 
 \subsection{Integridade verificável e logs append-only}
 % Encadeamento de hash; propriedade de tamper-evidence (não tamper-proof — a
 % distinção é importante e um revisor atento vai cobrar).
 % Certificate Transparency [rfc6962, rfc9162] e Trillian como precedente de
 % larga escala; immudb como produto.
+% Deixar assentado aqui, cedo, o que o resto do artigo explora: essas
+% construções são detectoras. Nenhuma delas restaura estado.
 
 \subsection{Árvores de Merkle e provas de inclusão}
 % Merkle [merkle1987signature]. Definir raiz, caminho de auditoria, custo
 % O(log n) da prova de inclusão, e o papel da assinatura da raiz (EdDSA,
 % [rfc8032]) como âncora de não-repúdio.
-% Equação da construção da raiz + custo assintótico das três operações:
-% append, prova de inclusão, verificação completa.
+% Equação da construção da raiz + custo assintótico de append, prova de
+% inclusão e verificação completa.
+
+\subsection{Recuperação em SGBD relacional}
+% SUBSEÇÃO NOVA — é a metade que faltava para o tema fechar.
+% WAL, archiving e Point-in-Time Recovery: o mecanismo padrão de recuperação em
+% RDBMS e o que ele exige (uma cópia base mais o fluxo de WAL, ambos fora do
+% alcance de quem escreve no banco).
+% >>> O ponto que amarra o artigo: PITR restaura por TEMPO. Ele responde "volte
+% para o instante t", não "volte para o último estado que eu consigo provar".
+% Sem uma âncora criptográfica externa não se conhece t, porque não se sabe
+% quando a adulteração ocorreu — nem que ocorreu. Cripto sem redundância
+% detecta e não recupera; redundância sem cripto recupera e não prova. O objeto
+% medido neste artigo é o custo de ter as duas.
 
 \subsection{O custo do consenso em blockchains permissionadas}
 % Hyperledger Fabric [androulaki2018fabric]: arquitetura
@@ -109,6 +143,10 @@ em um log append-only em PostgreSQL}
 % de validação como fonte ESTRUTURAL de latência.
 % Raft [ongaro2014raft] (crash fault tolerance) vs. PBFT [castro1999pbft]
 % (byzantine fault tolerance) — e por que a escolha muda o custo.
+% >>> O que interessa ao nosso eixo: numa DLT permissionada a redundância que a
+% recuperação exige é intrínseca — o estado correto está nos demais pares e o
+% RPO é zero sem regime de backup separado. É esta propriedade, e não
+% desempenho, que a Seção 7 vai precificar.
 % ATENÇÃO: esta subseção é a base da comparação INDIRETA. Trazer aqui as ordens
 % de grandeza JÁ PUBLICADAS (Thakkar et al. [thakkar2018fabricperf], BLOCKBENCH
 % [dinh2017blockbench]) e deixar explícito que são números de terceiros, em
@@ -118,34 +156,37 @@ em um log append-only em PostgreSQL}
 % [wust2018blockchain]: a árvore de decisão. Posicionar nosso cenário-alvo
 % (escritor único, autoridade central confiável, exigência de auditabilidade
 % por terceiros) como exatamente o ramo em que a DLT é dispensável. É este
-% ramo — e só ele — que o artigo instrumenta.
+% ramo — e só ele — que o artigo instrumenta, e o critério que a Tabela 2
+% refina com números.
 
 % ===========================================================================
 \section{Trabalhos Relacionados}
-% TODO(Bloco 4).
-% Três blocos:
+% TODO(Bloco 4').
+% Três blocos, todos fechando na MESMA lacuna:
 %  (a) SGBD com integridade criptográfica: SQL Ledger
 %      [antonopoulos2021sqlledger], QLDB [qldb], immudb [immudb].
-%      >>> LACUNA A EXPLORAR: são soluções proprietárias e de caixa fechada, e
-%      não decompõem o custo por mecanismo de integridade — não se sabe o que
-%      se paga pelo hash, pela ordenação e pela assinatura separadamente.
+%      >>> LACUNA: são soluções proprietárias e de caixa fechada; não decompõem
+%      o custo por mecanismo e, sobretudo, NÃO REPORTAM CUSTO DE RECUPERAÇÃO.
+%      Documentam como detectar a adulteração, não o que se paga para voltar.
 %  (b) Híbridos banco/blockchain: BlockchainDB [elhindi2019blockchaindb],
 %      Veritas [gehrke2019veritas], FalconDB [peng2020falcondb].
 %  (c) Benchmarking de blockchain: BLOCKBENCH [dinh2017blockbench],
 %      Thakkar et al. [thakkar2018fabricperf], Caliper [caliper].
-%      >>> LACUNA: comparam blockchain com blockchain e reportam throughput e
-%      latência, mas não o CUSTO DE AUDITAR — verificação completa e prova de
-%      inclusão ficam fora da avaliação.
+%      >>> LACUNA: comparam blockchain com blockchain, reportam throughput e
+%      latência, e não medem recuperação em nenhum dos dois lados.
 % Fechar com um parágrafo dizendo, sem rodeio, o que este artigo faz que
-% nenhum dos anteriores faz: artefato aberto + custo atribuído a cada mecanismo
-% + custo da auditoria medido.
+% nenhum dos anteriores faz: artefato aberto + recuperação verificável definida
+% operacionalmente e MEDIDA, decomposta em quatro fases + custo de escrita
+% atribuído a cada mecanismo.
 % Incluir 2-3 trabalhos brasileiros (SBSeg/SBRC/SBBD/Latinoware) para dialogar
 % com a comunidade do venue.
 
 % ===========================================================================
-\section{Arquitetura}
-% Figura 1: as três variantes lado a lado, destacando ONDE a ordenação
-% verificável reside em cada uma. É a figura que carrega a tese.
+\section{Arquitetura e Definição de Recuperação Verificável}
+% Figura 1: as três variantes lado a lado E o pipeline de recuperação
+% (detectar -> localizar -> restaurar -> atestar). É a figura que carrega a
+% tese; a variante sem âncora não tem a primeira caixa, e é por isso que ela
+% não tem as outras três.
 
 \subsection{Log criptográfico append-only em PostgreSQL}
 % Esquema das tabelas, canonicalização da pré-imagem (separador 0x1F para
@@ -155,42 +196,65 @@ em um log append-only em PostgreSQL}
 % Merkle no estilo RFC 6962: separação de domínio folha (0x00) / nó interno
 % (0x01) e promoção do nó ímpar sem rehash — justificar por que NÃO se duplica
 % o nó, como fazem implementações derivadas do Bitcoin.
-% Assinatura Ed25519 produzida FORA do banco: a chave privada não pode residir
-% no sistema cuja adulteração ela deve denunciar.
+% Assinatura Ed25519 produzida FORA do banco, e a âncora gravada fora do
+% volume: a chave privada não pode residir no sistema cuja adulteração ela deve
+% denunciar, e a raiz assinada tampouco.
 
 \subsection{As três variantes e o eixo de comparação}
-% A decomposição é o instrumento do artigo — é ela que permite atribuir o
-% overhead a cada mecanismo em separado, e as três variantes diferem em UM
-% eixo só: onde vive a ordenação verificável.
+% As três variantes diferem em UM eixo só: onde vive a ordenação verificável.
+% A decomposição é o instrumento do artigo — é ela que permite atribuir tanto o
+% overhead de escrita quanto o custo de recuperação a um mecanismo em separado.
 %
-% A0 — nenhuma: tabela comum, INSERT puro. Referência de custo zero.
+% A0 — nenhuma: tabela comum, INSERT puro. Baseline sem âncora.
 % A1 — na entrada: entry_hash = H(seq || ts || payload || prev_hash).
 % A2 — no checkpoint: entry_hash = H(seq || ts || payload), sem prev_hash; a
-%      raiz de Merkle do lote é encadeada à raiz anterior (root_chain_hash) e
-%      assinada.
+%      raiz de Merkle do lote é encadeada à raiz anterior (root_chain_hash),
+%      assinada em Ed25519 e ancorada fora do banco.
 %
-% >>> ARGUMENTO CENTRAL, escrever com cuidado: o encadeamento estrito de A1
-% impõe uma ORDEM TOTAL sobre as escritas. Duas transações concorrentes leem o
-% mesmo prev_hash e produzem um garfo indistinguível de adulteração, o que
-% obriga a serializar os appends (aqui, por pg_advisory_xact_lock). Portanto A1
-% não mede o custo do SHA-256 — mede o custo de LINEARIZAR. A2 mostra que
-% deslocar a ordenação para um checkpoint em lote recupera a concorrência
-% mantendo a verificabilidade, no espírito do Signed Tree Head do Certificate
-% Transparency. Antecipa o revisor que perguntaria "por que não simplesmente
-% encadear?".
+% >>> CONSEQUÊNCIA PARA A RECUPERAÇÃO, que é o que interessa aqui (o custo de
+% escrita reaparece na Seção 6.4): em A1 a âncora é a própria cadeia, então
+% reparar a entrada i obriga a recomputar todo o sufixo i..n — o custo de
+% recuperar é proporcional à distância até a cauda. Em A2 a âncora é o
+% checkpoint: a localização é O(log n) por prova de inclusão e a restauração
+% fica limitada pela JANELA DO CHECKPOINT, independentemente do tamanho do log.
+% É a mesma razão que faz A1 não escalar em escrita (o encadeamento estrito
+% impõe ordem total sobre os appends, serializada por pg_advisory_xact_lock:
+% duas transações concorrentes leriam o mesmo prev_hash e produziriam um garfo
+% indistinguível de adulteração), e por isso o artigo trata os dois efeitos
+% como um só fenômeno — onde a ordenação mora decide os dois custos.
 % Declarar também a consequência honesta de A1: a cadeia é contínua em relação
 % à ordem de COMMIT, e o gap de seq deixado por uma transação abortada rompe a
 % continuidade aritmética.
 
-\subsection{Definição operacional e modelo de ameaça}
-% Definição única de "operação", usada em todas as medições: um append de
-% payload de 256 B com confirmação durável recebida pelo cliente — COMMIT com
-% synchronous_commit=on. Sem essa definição explícita nenhum número é
-% comparável, nem entre variantes.
-% Modelo de ameaça: tamper-evidence sob autoridade central. A fronteira é o
-% superusuário — nem o REVOKE nem a trigger de guarda o contêm — e é
-% exatamente essa fronteira que a assinatura externa da raiz endereça
-% parcialmente e que a DLT endereça por replicação.
+\subsection{Recuperação verificável: definição operacional}
+% SUBSEÇÃO NOVA — sem esta definição o título não tem objeto medido.
+%
+% DEFINIÇÃO. Dada uma adulteração no log, recuperação verificável é a produção
+% de um estado S' tal que um verificador externo, possuindo apenas as raízes
+% assinadas e a chave pública, consegue (i) atestar que S' é exatamente o
+% prefixo comprometido antes da adulteração e (ii) delimitar qual sufixo é
+% irrecuperável. Um restore que devolve dados sem essa atestação é recuperação,
+% não recuperação verificável — e a diferença é justamente o que o experimento
+% mede.
+%
+% Quatro fases, medidas em separado porque respondem a mecanismos diferentes:
+%   t_det  detectar a inconsistência contra a âncora assinada;
+%   t_loc  localizar a entrada ou o lote afetado;
+%   t_rec  reconstruir estado íntegro a partir da redundância (PITR);
+%   t_att  atestação externa de S' contra as raízes assinadas.
+% MTTR_v = t_det + t_loc + t_rec + t_att. Reportar também RPO_v: número de
+% entradas comprometidas que não retornam COM PROVA.
+%
+% Modelo de ameaça e de incidente: tamper-evidence sob autoridade central. O
+% adversário tem privilégio de administração do banco e executa uma de quatro
+% ações — mutação de payload (T1), remoção de entrada (T2), truncamento de
+% cauda (T3), inserção forjada (T4). A fronteira é o superusuário — nem o
+% REVOKE nem a trigger de guarda o contêm — e é exatamente essa fronteira que a
+% âncora externa endereça (a assinatura não pode ser forjada de dentro) e que a
+% DLT endereça por replicação (o estado correto não está sob o mesmo
+% administrador). A recuperação exige uma cópia que o adversário não controle;
+% declarar essa premissa aqui, e não em Ameaças, porque ela é constitutiva do
+% resultado.
 
 % ===========================================================================
 \section{Metodologia Experimental}
@@ -199,103 +263,150 @@ em um log append-only em PostgreSQL}
 % Especificação exata de CPU/RAM/disco, versões (PostgreSQL, Docker, kernel),
 % cpusets disjuntos (sistema sob teste 0-7, gerador de carga 8-11) e limites de
 % memória por container.
-% Reportar a latência de fsync medida com pg_test_fsync: sem ela, nenhum
-% número de escrita durável é interpretável.
+% Arquivamento de WAL LIGADO em todas as células, inclusive nas de escrita:
+% recuperação verificável pressupõe regime de backup, e medir append sem
+% arquivamento para depois recuperar com ele compararia dois sistemas
+% diferentes. O overhead é uniforme entre A0/A1/A2.
+% Reportar a latência de fsync medida com pg_test_fsync: sem ela nenhum número
+% de escrita durável nem de t_rec é interpretável.
 
-\subsection{Cargas e fatores}
+\subsection{Experimento de recuperação (principal)}
+% É o experimento da manchete — vem antes do de carga, na ordem em que foi
+% coletado e na ordem em que importa.
+% Fatores: variante {A1, A2} x tamanho do log {10k, 100k, 1M} x ataque
+% {T1..T4} = 24 células, 3 repetições independentes. Três e não cinco porque a
+% operação é quase determinística; o critério de sanidade (CV < 10% entre
+% repetições) é o mesmo e célula fora do limite é reexecutada.
+% Posição da adulteração sorteada em três faixas (início/meio/fim) para expor a
+% dependência de t_rec com a distância até a última âncora.
+% A2 recebe intervalo de checkpoint {1k, 10k} em n=1M — é o trade-off da
+% Figura 4.
+% A0 entra em 3 células (uma por tamanho, T1). O resultado esperado é
+% NÃO DETECTÁVEL, e ele é reportado como resultado, não como falha de coleta:
+% sem âncora não se sabe que houve adulteração nem quando, o PITR não tem alvo
+% temporal e RPO_v é indeterminado.
+% Cada rodada: montar o estado a partir de template DB, tirar cópia base,
+% injetar o ataque como superusuário, cronometrar as quatro fases, chamar o
+% verificador externo. Estado restaurado entre repetições.
+
+\subsection{Experimento de custo de escrita em regime}
+% Evidência de apoio: o que se paga continuamente pela capacidade que o
+% experimento anterior exercita.
 % Fatores: variante {A0, A1, A2} x concorrência {10, 50, 200} x volume
-% pré-existente {0, 100k, 1M} = 27 células. A1 entra na matriz COMPLETA (e não
-% em uma célula só), porque é a comparação A1-A2 que carrega a tese.
-% 5 repetições independentes, 30 s de warm-up descartado, 300 s de medição,
-% ordem de execução aleatorizada, estado restaurado de snapshot entre
-% repetições.
+% pré-existente {0, 1M} = 18 células. A1 entra na matriz completa porque a
+% comparação A1-A2 explica a diferença de custo de recuperação.
+% 5 repetições, 30 s de warm-up descartado, 180 s de medição, ordem de execução
+% aleatorizada, estado restaurado de snapshot entre repetições.
+% Definição única de "operação", usada em todas as medições: um append de
+% payload de 256 B com confirmação durável recebida pelo cliente — COMMIT com
+% synchronous_commit=on. Sem essa definição explícita nenhum número é
+% comparável, nem entre variantes.
 % Carga gerada por pgbench com scripts -f customizados e --log, para obter
 % latência POR TRANSAÇÃO (o relatório agregado não dá p95/p99).
-% Análise de sensibilidade: synchronous_commit on (principal) e off.
+% Análise de sensibilidade de durabilidade (synchronous_commit=off) em UMA
+% célula (A1 e A2, 50 clientes, volume 0); declarar a redução.
 
 \subsection{Métricas e tratamento estatístico}
-% Throughput (tx/s), latência p50/p95/p99 a partir do log por transação,
+% Recuperação: t_det, t_loc, t_rec, t_att, MTTR_v, RPO_v, bytes lidos do backup
+% e WAL reaplicado.
+% Escrita: throughput (tx/s), latência p50/p95/p99 do log por transação,
 % CPU/RAM amostrados a 1 Hz, overhead de disco por 100k registros.
-% Intervalos de confiança de 95% por bootstrap; comparação de distribuições de
-% latência por Mann-Whitney U (a distribuição não é normal — teste paramétrico
-% aqui seria um erro metodológico).
-% Critério de sanidade declarado: coeficiente de variação entre as 5
-% repetições abaixo de 10%; célula fora do limite é reexecutada.
+% Intervalos de confiança de 95% por bootstrap; comparação de distribuições por
+% Mann-Whitney U (a distribuição não é normal — teste paramétrico aqui seria um
+% erro metodológico).
 
-\subsection{Experimento de verificação de integridade}
-% Separado da carga. Verificação completa da cadeia, prova de inclusão pontual
-% e detecção de adulteração, em função do tamanho do log (10k / 100k / 1M).
-% A prova de inclusão é validada por um verificador independente em Python,
-% FORA do banco: é o que demonstra que a verificação não depende de confiar no
-% próprio sistema auditado.
+\subsection{Verificação independente}
+% A atestação e a prova de inclusão são validadas por um verificador em Python
+% que roda FORA do banco e conhece apenas as raízes assinadas e a chave
+% pública. É o que demonstra que a verificação — e portanto t_att — não depende
+% de confiar no próprio sistema auditado. A assinatura Ed25519 não é conferida
+% dentro do SGBD nem seria válido fazê-lo.
 
 % ===========================================================================
 \section{Resultados}
 % Cada subseção responde a UMA pergunta que o revisor vai fazer. Cada
 % afirmação precisa vir com número e intervalo de confiança.
 
-\subsection{Custo da integridade}
-% Figura 2 + Tabela 1. É o resultado principal — vem primeiro.
+\subsection{Sem âncora criptográfica não há recuperação verificável}
+% Abre o Resultados porque é o achado que separa os dois conceitos.
+% PLACEHOLDER: em A0, nenhum dos <k> ataques foi detectado pelo próprio banco;
+% o PITR restaura por tempo, mas o instante-alvo é desconhecido, logo RPO_v é
+% indeterminado. Quantificar: para descobrir a adulteração por comparação com
+% backup seriam necessários <B> GB lidos e <T> s, sem prova ao final.
+
+\subsection{Custo de recuperação verificável e sua decomposição}
+% Figura 2 + Tabela 1. É o resultado principal.
+% PLACEHOLDER: "MTTR_v de <M2> ms em A2 contra <M1> ms em A1 para n=1M, uma
+% razão de <N>x", com a decomposição mostrando onde o tempo mora (esperado:
+% t_rec domina em A1 por causa da recomputação do sufixo; t_det domina em A2
+% apenas quando a verificação varre todos os checkpoints).
+% Mann-Whitney U com p reportado.
+
+\subsection{Efeito do tamanho do log e da posição da adulteração}
+% Figura 3. PLACEHOLDER: em A1 o custo cresce com a distância entre a
+% adulteração e a cauda (<coeficiente>); em A2 permanece limitado pela janela do
+% checkpoint, com variação de <x>% entre n=10k e n=1M.
+% Discutir a forma da curva: é o mesmo fenômeno da ordem total, do outro lado.
+% Reportar por tipo de ataque: T3 (truncamento de cauda) é o caso que só a
+% cabeça/âncora denuncia.
+
+\subsection{Custo de escrita em regime e o trade-off do checkpoint}
+% Figura 4 + Tabela 1 consolidada (MB por 100k registros, CPU/RAM).
 % PLACEHOLDER: "o hash por entrada custou <W2>% de throughput; o encadeamento
-% estrito, <W1>%, com <W1> >> <W2>."
-
-\subsection{Ordem total contra checkpoint em lote}
-% O achado de projeto, com número. PLACEHOLDER: "sob 200 clientes, A2 sustentou
-% <X> tx/s contra <Y> tx/s de A1, uma razão de <N>x, enquanto a diferença sob
-% 10 clientes foi de apenas <M>%." Mann-Whitney U com p reportado.
-% Discutir a forma da curva: A1 não escala com a concorrência por construção.
-
-\subsection{Latência}
-% Figura 3. PLACEHOLDER: p50/p95/p99 por variante e por nível de concorrência.
-% Atenção à cauda de A1 sob contenção do advisory lock.
-
-\subsection{Overhead de armazenamento e de recursos}
-% Tabela 1 (consolidada, para poupar página): MB por 100k registros e CPU/RAM
-% por variante.
-
-\subsection{Custo da auditoria}
-% Figura 4. PLACEHOLDER: "auditar 100.000 registros levou <T> s; a prova de
-% inclusão pontual, <P> ms, com crescimento compatível com O(log n)."
-% Reportar também a detecção de adulteração: a entrada rompida é LOCALIZADA,
-% não apenas detectada.
+% estrito, <W1>%, com <W1> >> <W2>. Sob 200 clientes, A2 sustentou <X> tx/s
+% contra <Y> tx/s de A1."
+% A Figura 4 põe MTTR_v e custo de escrita em eixos gêmeos contra o intervalo
+% de checkpoint: é a figura que dá recomendação de projeto, e o texto precisa
+% terminar com um intervalo recomendado e a faixa em que ele vale.
 
 % ===========================================================================
 \section{Discussão}
 % Tabela 2: matriz de decisão com os limiares medidos no eixo do RDBMS e as
-% ordens de grandeza publicadas no eixo da DLT — deixando visível qual coluna é
-% medição própria e qual é literatura.
-% Responder explicitamente: quando a DLT se justifica? Resposta honesta — a
-% ausência de um nó central confiável, não o desempenho. O artigo mostra o
-% preço da auditabilidade no ramo centralizado; não afirma que blockchain seja
-% inútil, e não deve ser lido como tal.
-% Implicação prática: para quem já tem autoridade central, a decisão de projeto
-% que importa não é "banco ou blockchain", é onde colocar a ordenação.
+% ordens de grandeza publicadas no eixo da DLT — deixando visível, na própria
+% tabela, qual coluna é medição própria e qual é literatura.
+% Responder explicitamente a pergunta do título. Resposta honesta: a DLT
+% permissionada não se justifica por desempenho nem por detecção — se justifica
+% quando não se pode manter, fora do alcance de quem administra o banco, a
+% redundância e a âncora que a recuperação verificável exige. O artigo mede o
+% preço dessas duas premissas no ramo centralizado; não afirma que blockchain
+% seja inútil, e não deve ser lido como tal.
+% Implicação prática: para quem já tem autoridade central e consegue manter
+% âncora externa, a decisão de projeto que importa não é "banco ou blockchain",
+% é onde colocar a ordenação verificável — e o custo de recuperação, não o de
+% escrita, é o que decide.
 
 \subsection{Ameaças à validade}
-% Ser exaustivo aqui INOCULA o artigo contra a rejeição. Listar:
-%  - AUSÊNCIA DE MEDIÇÃO PRÓPRIA DE DLT. Declarar sem eufemismo: a comparação
-%    com blockchain permissionada é indireta, baseada em números publicados por
-%    terceiros em hardware distinto, e portanto sustenta ordens de grandeza, não
-%    razões precisas. Medir uma DLT no mesmo envelope de recursos é trabalho
-%    futuro. Esta é a primeira limitação da lista, não a última.
+% Ser exaustivo aqui INOCULA o artigo contra a rejeição. Listar, nesta ordem:
+%  - AUSÊNCIA DE MEDIÇÃO PRÓPRIA DE DLT. Primeiro item, sem eufemismo: o título
+%    faz uma pergunta comparativa e a comparação é indireta, baseada em números
+%    publicados por terceiros em hardware distinto; sustenta ordens de grandeza,
+%    não razões precisas. O método é o de [wust2018blockchain] — critério mais
+%    custo do ramo instrumentado. Medir uma DLT no mesmo envelope de recursos é
+%    trabalho futuro.
+%  - UM ÚNICO SGBD. O título diz "bancos de dados relacionais" e a medição é em
+%    PostgreSQL. Os mecanismos (WAL/PITR, trigger, hash em extensão) têm
+%    equivalentes nos demais, mas as constantes não transferem.
 %  - Co-localização do gerador de carga e do sistema sob teste na mesma
 %    máquina, mitigada por cpusets disjuntos e limites de memória.
-%  - I/O virtualizado (WSL2 / ext4 sobre VHDX), mitigado pelo baseline de
-%    fsync e pela variante synchronous_commit=off.
+%  - I/O virtualizado (WSL2 / ext4 sobre VHDX), que afeta t_rec mais do que
+%    qualquer outra métrica; mitigado pelo baseline de fsync e reportado junto.
 %  - Uma única carga de trabalho (append-only); não generalizável para
 %    workloads de atualização ou de leitura complexa.
+%  - Um único mecanismo de redundância (PITR sobre WAL arquivado). Réplica
+%    física ou cópia lógica periódica teriam constantes diferentes.
 %  - Serialização de A1 por advisory lock: é UMA implementação da ordem total.
 %    Outras (fila única, sequência lógica) teriam constante diferente, mas a
 %    ordem total é imposta pela definição de A1, não pela implementação.
-%  - Modelo de ameaça: tamper-evidence sob autoridade central; não protege
-%    contra um administrador que reescreva log e checkpoints em conluio, o que
-%    é justamente onde a DLT tem valor.
+%  - Modelo de ameaça: adversário que adultera; não cobre conluio que reescreva
+%    log, backup e âncora ao mesmo tempo — o que é justamente onde a DLT tem
+%    valor, e é o que a Tabela 2 registra como critério de decisão.
 
 % ===========================================================================
 \section{Conclusão}
-% TODO(Bloco 4). Retomar a tese, o número principal e o trabalho futuro
-% (medição direta contra DLT no mesmo envelope, replicação do log, testemunhas
-% externas / gossip de raízes, workloads mistos).
+% TODO(Bloco 4'). Retomar: a pergunta do título, a distinção entre detectar e
+% recuperar, o número principal (MTTR_v e sua decomposição) e o trabalho futuro
+% (medição direta contra DLT no mesmo envelope, testemunhas externas / gossip
+% de raízes, replicação do log, workloads mistos).
 
 % ===========================================================================
 % Agradecimentos: SÓ na versão camera-ready. Identificam os autores.

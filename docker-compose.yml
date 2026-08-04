@@ -1,5 +1,5 @@
 # ===========================================================================
-# Envelope de medição — congelado em 31/07/2026 (ver docs/AMBIENTE.md, Passo 6)
+# Envelope de medição — congelado em 03/08/2026 (ver docs/AMBIENTE.md, Passo 6)
 #
 # Alterar cpuset, mem_limit, versão da imagem ou qualquer parâmetro de
 # `command` invalida toda rodada já coletada. O `make env-check` compara o
@@ -7,6 +7,12 @@
 #
 # Tudo roda numa máquina só: o isolamento entre sistema sob teste e gerador de
 # carga é feito por cpuset disjunto, e é isso que substitui o host separado.
+#
+# ARQUIVAMENTO DE WAL LIGADO EM TODAS AS CÉLULAS (congelado em 03/08). Não é
+# detalhe de operação: recuperação verificável pressupõe redundância, e medir o
+# append sem arquivamento para depois recuperar com ele compararia dois sistemas
+# diferentes. O custo é uniforme entre A0/A1/A2, então o overhead relativo entre
+# variantes não se altera. Ligar isso depois do início da coleta invalidaria tudo.
 # ===========================================================================
 
 name: auditlog
@@ -33,12 +39,33 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./arms/postgres:/sql:ro
       - ./results/raw:/raw
+      # Redundância em volumes SEPARADOS do PGDATA: uma cópia que mora no mesmo
+      # diretório que o banco não é cópia independente, e é dela que a
+      # recuperação depende.
+      - walarchive:/archive
+      - backup:/backup
     command:
       - postgres
       - -c
       - synchronous_commit=${SYNC_COMMIT:-on}
       - -c
       - fsync=on
+      # --- redundância para recuperação (congelado 03/08) -------------------
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      # `test ! -f` antes do cp: archive_command precisa ser idempotente, porque
+      # o arquivador reexecuta o comando para o mesmo segmento depois de falha.
+      - -c
+      - archive_command=test ! -f /archive/%f && cp %p /archive/%f
+      # archive_timeout=0 de propósito: forçar troca de segmento por tempo
+      # colocaria I/O periódico dentro da janela de medição de escrita. Quem
+      # força a troca é o driver, DEPOIS do último append legítimo e ANTES da
+      # injeção do ataque (pg_switch_wal), o que torna RPO_v uma propriedade da
+      # variante e não do tamanho do segmento de WAL.
+      - -c
+      - archive_timeout=0
       - -c
       - shared_buffers=1GB
       - -c
@@ -110,8 +137,41 @@ services:
     networks:
       - bench
 
+  # Instância de recuperação. Recebe a cópia base restaurada e reaplica o WAL
+  # arquivado; é o alvo do braço R e o que cronometra t_rec.
+  #
+  # Mesmo cpuset do SUT (0-7) de propósito: quem recupera, recupera no mesmo
+  # hardware, e durante a recuperação o SUT não está sob carga. Mesma imagem,
+  # mesmo mem_limit — se o envelope de recuperação fosse mais folgado que o de
+  # operação, t_rec descreveria uma máquina que não existe.
+  #
+  # Não sobe o postgres sozinho: quem escreve a configuração de recovery, dispara
+  # o start e mede é bench/driver/recover.py.
+  rec:
+    image: postgres:16
+    container_name: auditlog_rec
+    profiles: ["rec"]
+    cpuset: "0-7"
+    mem_limit: 4g
+    memswap_limit: 4g
+    shm_size: 1g
+    user: postgres
+    environment:
+      PGDATA: /recdata/pgdata
+    volumes:
+      - recdata:/recdata
+      - walarchive:/archive:ro     # restore_command só lê o arquivo
+      - backup:/backup:ro          # a cópia base é imutável para quem restaura
+      - ./results/raw:/raw
+    entrypoint: ["sleep", "infinity"]
+    networks:
+      - bench
+
 volumes:
   pgdata:
+  walarchive:
+  backup:
+  recdata:
 
 networks:
   bench:
